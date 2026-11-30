@@ -299,6 +299,76 @@
               (clingon:derive-option-value opt (format nil "~d" i))))
       (ok (equal '(-3 -2 -1 0 1 2 3 4 5) (clingon:finalize-option opt)) "finalized value matches"))))
 
+(deftest option-list-enum
+  (testing "derive values maps through items in command-line order"
+    (let ((opt (clingon:make-option :list/enum
+                                    :description "list of enums"
+                                    :short-name #\e
+                                    :key :list-of-enums
+                                    :items '(("one" . 1)
+                                             ("two" . 2)
+                                             ("three" . 3)))))
+      (clingon:initialize-option opt)
+      (dolist (item '("one" "two" "one" "three"))
+        (setf (clingon:option-value opt)
+              (clingon:derive-option-value opt item)))
+      (ok (equal '(1 2 1 3) (clingon:finalize-option opt)) "finalized value matches, duplicates kept")))
+
+  (testing "signals on invalid item"
+    (let ((opt (clingon:make-option :list/enum
+                                    :description "list of enums"
+                                    :short-name #\e
+                                    :key :list-of-enums
+                                    :items '(("one" . 1)
+                                             ("two" . 2)
+                                             ("three" . 3)))))
+      (clingon:initialize-option opt)
+      (ok (signals (clingon:derive-option-value opt "INVALID") 'clingon:option-derive-error)
+          "signals on invalid enum variant")))
+
+  (testing "initialized from environment variable"
+    (let ((opt (clingon:make-option :list/enum
+                                    :description "list of enums"
+                                    :long-name "enums"
+                                    :key :list-of-enums
+                                    :items '(("one" . 1)
+                                             ("two" . 2)
+                                             ("three" . 3))
+                                    :env-vars '("TEST_ENUMS_VAR"))))
+      (setf (uiop:getenv "TEST_ENUMS_VAR") "one,two")
+      (unwind-protect
+           (progn
+             (clingon:initialize-option opt)
+             (ok (equal '(1 2) (clingon:finalize-option opt))
+                 "env var items are mapped values in command-line order, not strings"))
+        (setf (uiop:getenv "TEST_ENUMS_VAR") ""))))
+
+  (testing "derive values with a default value as a string"
+    (let ((opt (clingon:make-option :list/enum
+                                    :description "list of enums"
+                                    :short-name #\e
+                                    :key :list-of-enums
+                                    :items '(("one" . 1)
+                                             ("two" . 2)
+                                             ("three" . 3))
+                                    :initial-value "one, two")))
+      (clingon:initialize-option opt)
+      (setf (clingon:option-value opt)
+            (clingon:derive-option-value opt "three"))
+      (ok (equal '(1 2 3) (clingon:finalize-option opt)) "finalized value matches")))
+
+  (testing "invalid default value"
+    (let ((opt (clingon:make-option :list/enum
+                                    :description "list of enums"
+                                    :short-name #\e
+                                    :key :list-of-enums
+                                    :items '(("one" . 1)
+                                             ("two" . 2)
+                                             ("three" . 3))
+                                    :initial-value "INVALID")))
+      (ok (signals (clingon:initialize-option opt) 'clingon:option-derive-error)
+          "signals on invalid default value"))))
+
 (deftest option-choice
   (testing "test with no default choice set"
     (let ((opt (clingon:make-option :choice
