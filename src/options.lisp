@@ -75,6 +75,7 @@
    :option-choice-items
    :option-enum
    :option-enum-items
+   :option-list-enum
    :option-switch
    :option-switch-on-states
    :option-switch-off-states
@@ -681,6 +682,55 @@
       (error 'option-derive-error
              :reason (format nil "Invalid choice: must be one of ~A" (mapcar #'car items))))
     (cdr pair)))
+
+(defclass option-list-enum (option-list)
+  ((items
+    :initarg :items
+    :initform (error "Must specify available variants")
+    :reader option-enum-items
+    :documentation "The enum variants and their associated values"))
+  (:default-initargs
+   :parameter "VARIANT")
+  (:documentation "An option which maps each occurrence through an enum
+  table and collects the mapped values into a list"))
+
+(defmethod option-description-details ((kind (eql :default)) (option option-list-enum) &key)
+  (with-output-to-string (s)
+    (write-string (call-next-method) s)
+    (let ((choices (mapcar #'car (option-enum-items option))))
+      (format s " [choices: ~A]" (join-list choices ", ")))))
+
+(defmethod option-description-details ((kind (eql :zsh-option-spec)) (option option-list-enum) &key)
+  (with-output-to-string (s)
+    (write-string (call-next-method) s)
+    (let ((choices (mapcar #'car (option-enum-items option))))
+      (format s ":'(~A)'" (join-list choices #\Space)))))
+
+(defmethod make-option ((kind (eql :list/enum)) &rest rest)
+  (apply #'make-instance 'option-list-enum rest))
+
+(defmethod initialize-option ((option option-list-enum) &key)
+  (call-next-method)
+  (unless (option-value option)
+    (return-from initialize-option))
+
+  (let ((items (option-enum-items option)))
+    (setf (option-value option)
+          (mapcar (lambda (item)
+                    (let ((pair (find item items :key #'car :test #'string=)))
+                      (unless pair
+                        (error 'option-derive-error
+                               :reason (format nil "Invalid choice: must be one of ~A" (mapcar #'car items))))
+                      (cdr pair)))
+                  (option-value option)))))
+
+(defmethod derive-option-value ((option option-list-enum) arg &key)
+  (let* ((items (option-enum-items option))
+         (pair (find arg items :key #'car :test #'string=)))
+    (unless pair
+      (error 'option-derive-error
+             :reason (format nil "Invalid choice: must be one of ~A" (mapcar #'car items))))
+    (cons (cdr pair) (option-value option))))
 
 (defclass option-switch (option-boolean)
   ((on-states
