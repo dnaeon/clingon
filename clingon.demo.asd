@@ -46,6 +46,7 @@
                              (:file "greet")
                              (:file "logging")
                              (:file "math")
+                             (:file "roll")
                              (:file "echo")
                              (:file "engine")
                              (:file "copy")

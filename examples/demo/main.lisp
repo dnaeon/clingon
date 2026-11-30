@@ -55,6 +55,7 @@
    (greet/command)
    (logging/command)
    (math/command)
+   (roll/command)
    (echo/command)
    (engine/command)
    (copy/command)
