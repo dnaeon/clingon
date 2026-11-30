@@ -79,3 +79,35 @@
   (testing "list with nil elements"
     (ok (string= "a,NIL,b" (clingon:join-list '("a" nil "b") ","))
         "nil elements do not terminate iteration")))
+
+(deftest hashtable-keys
+  (testing "populated table"
+    (let ((table (make-hash-table :test #'equal)))
+      (setf (gethash "a" table) 1)
+      (setf (gethash "b" table) 2)
+      (setf (gethash "c" table) 3)
+      (ok (equal '("a" "b" "c")
+                 (sort (clingon:hashtable-keys table) #'string<))
+          "returns all keys present in the table")
+      (ok (= (hash-table-count table)
+             (length (clingon:hashtable-keys table)))
+          "result length matches hash-table-count")))
+  (testing "empty table"
+    (ok (null (clingon:hashtable-keys (make-hash-table :test #'equal)))
+        "empty table yields an empty list")))
+
+(deftest hashtable-values
+  (testing "populated table"
+    (let ((table (make-hash-table :test #'equal)))
+      (setf (gethash "a" table) "x")
+      (setf (gethash "b" table) "y")
+      (setf (gethash "c" table) "z")
+      (ok (equal '("x" "y" "z")
+                 (sort (clingon:hashtable-values table) #'string<))
+          "returns all values present in the table")
+      (ok (= (hash-table-count table)
+             (length (clingon:hashtable-values table)))
+          "result length matches hash-table-count")))
+  (testing "empty table"
+    (ok (null (clingon:hashtable-values (make-hash-table :test #'equal)))
+        "empty table yields an empty list")))
