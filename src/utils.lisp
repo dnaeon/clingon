@@ -29,6 +29,7 @@
   (:export
    :walk
    :join-list
+   :levenshtein-distance
    :exit
    :git-rev-parse
    :group-by
@@ -76,6 +77,34 @@
       (if remaining
           (format s "~A~A" item separator)
           (format s "~A" item)))))
+
+(defun levenshtein-distance (a b &key (substitution 2) (insertion 1) (deletion 3))
+  "Returns the weighted Levenshtein distance between strings A and B.
+
+   The default weights match the ones git uses for its command
+   suggestions (substitution 2, insertion 1, deletion 3), which rank a
+   prefix-style typo (extra characters) ahead of an unrelated word of the
+   same raw edit distance. INSERTION is the cost of inserting a character
+   from B, and DELETION the cost of deleting a character from A. With the
+   asymmetric defaults the result is a weighted distance, not a symmetric
+   metric."
+  (let* ((len-a (length a))
+         (len-b (length b))
+         (prev (make-array (1+ len-b)))
+         (curr (make-array (1+ len-b))))
+    ;; First row: cost of inserting each prefix of B into an empty A
+    (dotimes (j (1+ len-b))
+      (setf (aref prev j) (* j insertion)))
+    (dotimes (i len-a)
+      (setf (aref curr 0) (* (1+ i) deletion))
+      (dotimes (j len-b)
+        (let ((sub (+ (aref prev j)
+                      (if (char= (char a i) (char b j)) 0 substitution)))
+              (del (+ (aref prev (1+ j)) deletion))
+              (ins (+ (aref curr j) insertion)))
+          (setf (aref curr (1+ j)) (min sub del ins))))
+      (rotatef prev curr))
+    (aref prev len-b)))
 
 (defun exit (&optional (code 0))
   "Exit the program returning the given exit code to the operating system"

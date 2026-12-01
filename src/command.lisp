@@ -46,6 +46,10 @@
    :missing-option-argument-item
    :missing-option-argument-command
    :option-derive-error-p
+   :unknown-command
+   :unknown-command-name
+   :unknown-command-suggestions
+   :unknown-command-command
    :base-error
    :exit-error
    :exit-error-code
@@ -89,6 +93,7 @@
    :argv
    :walk
    :join-list
+   :levenshtein-distance
    :exit
    :group-by
    :hashtable-keys)
@@ -117,6 +122,7 @@
    :command-args-to-parse
    :command-examples
    :command-aliases
+   :command-hints
    :make-command
    :command-full-path
    :command-full-name
@@ -462,7 +468,13 @@ _~~A() {
     :initarg :usage
     :initform nil
     :reader command-usage
-    :documentation "Usage information for the command"))
+    :documentation "Usage information for the command")
+   (hints
+    :initarg :hints
+    :initform t
+    :reader command-hints
+    :documentation "When non-NIL, suggest near-match sub-commands on an unknown
+     first argument. Enabled by default; set NIL to disable for this command."))
   (:documentation "A class to represent a command to be handled"))
 
 (defun make-command (&rest rest)
@@ -490,6 +502,42 @@ _~~A() {
       (when (option-long-name option)
         (setf (gethash (option-long-name option) long-table) option))
       (setf (gethash (option-key option) key-table) option))))
+
+(defparameter *command-hint-max-distance* 3
+  "Floor on command suggestions: a candidate is only suggested when the
+   closest candidate's weighted Levenshtein distance to the token is at
+   most this value. This suppresses suggestions for a token that is far
+   from every known command. The value is in the weighted units of
+   CLINGON.UTILS:LEVENSHTEIN-DISTANCE and is set to the most expensive
+   single edit (a deletion, cost 3), so that any one-character typo -- an
+   extra, missing, or wrong character -- still matches, while two-edit
+   differences (cost 4 and up) do not.")
+
+(defun command-suggestions (command token)
+  "Returns the sub-command names and aliases of COMMAND that are the
+   closest matches to TOKEN, ordered alphabetically. Matching is
+   case-sensitive. Returns the candidate strings only.
+
+   Distance is the weighted Levenshtein distance used by git for its
+   command suggestions (see CLINGON.UTILS:LEVENSHTEIN-DISTANCE), so a
+   prefix-style typo such as `ma' for `math' ranks ahead of an unrelated
+   short name. The set is computed git-style: the minimum distance across
+   all candidates is found, and every candidate at that minimum distance
+   is returned. Nothing is suggested unless the minimum distance is within
+   *COMMAND-HINT-MAX-DISTANCE*."
+  (let* ((candidates (remove-duplicates
+                      (hashtable-keys (command-sub-commands-lookup command))
+                      :test #'string=))
+         (scored (loop :for candidate :in candidates
+                       :collect (cons (levenshtein-distance token candidate)
+                                      candidate))))
+    (when scored
+      (let ((best (reduce #'min scored :key #'car)))
+        (when (<= best *command-hint-max-distance*)
+          (sort (loop :for (distance . candidate) :in scored
+                      :when (= distance best)
+                        :collect candidate)
+                #'string<))))))
 
 (defmethod initialize-instance :after ((command command) &key)
   ;; Configure the parent for any of the sub-commands.
@@ -733,6 +781,17 @@ _~~A() {
                      (list (read-line *query-io*)))
       (push value (command-args-to-parse command)))))
 
+(defmethod handle-unknown-command-with-restarts ((command command) token suggestions)
+  "Signals an unknown-command condition for a near-miss sub-command name,
+   providing a restart to fall back to free-argument handling"
+  (restart-case (error 'unknown-command
+                       :name token
+                       :suggestions suggestions
+                       :command command)
+    (treat-as-argument ()
+      :report "Treat the unknown command as a free argument"
+      (parse-option :free-argument command))))
+
 (defmethod derive-option-with-restarts ((command command) (option option) optarg)
   "Provides possible restarts when deriving an option's value"
   (let* ((short-name (option-short-name option))
@@ -907,6 +966,20 @@ _~~A() {
     (user-abort ()
       (format *error-output* "~&Received SIGINT, exiting.~&")
       (exit 130))
+    ;; Unknown sub-command with near matches
+    (unknown-command (condition)
+      (let ((name (unknown-command-name condition))
+            (suggestions (unknown-command-suggestions condition))
+            (failed-cmd (unknown-command-command condition)))
+        (format *error-output* "~&'~A' is not a recognized command.~&" name)
+        (when suggestions
+          (format *error-output* "~%The most similar command~P ~:*~[are~;is~:;are~]~2%"
+                  (length suggestions))
+          (dolist (suggestion suggestions)
+            (format *error-output* "    ~A~%" suggestion)))
+        (format *error-output* "~%See '~A --help' for a list of available commands.~&"
+                (command-full-name failed-cmd))
+        (exit 64))) ;; EX_USAGE
     ;; App-specific errors
     (base-error (condition)
       (handle-error condition))
@@ -955,6 +1028,21 @@ _~~A() {
           (finalize-command command)
           (return-from parse-command-line%
             (parse-command-line% sub-command)))
+         ;; Unknown first free argument with near-match sub-commands.
+         ;; When hints are enabled and the command has sub-commands, an
+         ;; unknown first free argument that is close to a known
+         ;; sub-command name/alias is reported as an unrecognized command
+         ;; with suggestions. When nothing is close, the token falls
+         ;; through to the free-argument behavior below, preserving
+         ;; programs that accept free arguments at this level. The
+         ;; `treat-as-argument' restart also falls back to that behavior.
+         ((and empty-arguments-p
+               (command-sub-commands command)
+               (command-hints command))
+          (let ((suggestions (command-suggestions command arg)))
+            (if suggestions
+                (handle-unknown-command-with-restarts command arg suggestions)
+                (parse-option :free-argument command))))
          ;; Free arguments
          (t
           (parse-option :free-argument command)))
