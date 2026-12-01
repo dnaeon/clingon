@@ -39,6 +39,11 @@
    :unknown-option-name
    :unknown-option-kind
    :unknown-option-p
+   :unknown-command
+   :unknown-command-name
+   :unknown-command-suggestions
+   :unknown-command-command
+   :unknown-command-p
    :missing-option-argument
    :missing-option-argument-item
    :missing-option-argument-command
@@ -150,6 +155,31 @@
 
 (defun unknown-option-p (value)
   (typep value 'unknown-option))
+
+(define-condition unknown-command (error)
+  ((name
+    :initarg :name
+    :initform (error "Must specify command name")
+    :reader unknown-command-name
+    :documentation "The unknown command name as typed by the user")
+   (suggestions
+    :initarg :suggestions
+    :initform nil
+    :reader unknown-command-suggestions
+    :documentation "List of near-match sub-command names/aliases")
+   (command
+    :initarg :command
+    :initform (error "Must specify command")
+    :reader unknown-command-command
+    :documentation "The command at which the unknown name was seen"))
+  (:report (lambda (condition stream)
+             (format stream "Unknown command ~A"
+                     (unknown-command-name condition))))
+  (:documentation "A condition which is signalled when an unknown sub-command
+   name is seen and near matches are available"))
+
+(defun unknown-command-p (value)
+  (typep value 'unknown-command))
 
 (define-condition missing-option-argument (simple-error)
   ((item
