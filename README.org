@@ -851,6 +851,65 @@ You can find the full code we've developed in this guide in the
 When a command needs to exit with a given status code you can use the
 =CLINGON:EXIT= function.
 
+* Command Suggestions
+
+When a user mistypes a sub-command, =clingon= can point them at the nearest
+matches, similar to how =git= suggests commands. For example, given a =copy=
+sub-command, invoking the command with a typo produces a hint:
+
+#+begin_src shell
+$ clingon-demo cpy
+'cpy' is not a recognized command.
+
+The most similar command is
+
+    copy
+
+See 'clingon-demo --help' for a list of available commands.
+#+end_src
+
+Sub-command aliases are considered too, and when several commands are equally
+close they are all listed:
+
+#+begin_src shell
+$ clingon-demo logg
+'logg' is not a recognized command.
+
+The most similar commands are
+
+    log
+    logging
+
+See 'clingon-demo --help' for a list of available commands.
+#+end_src
+
+This feature is *enabled by default*. It triggers only when the command has
+sub-commands and the unknown first argument is a close match to one of them (its
+name or an alias). When there is no close match, the argument is treated as a
+free argument, exactly as before.
+
+You can disable suggestions for a given command by passing =:hints nil= to
+=CLINGON:MAKE-COMMAND=. This is useful when a command both has sub-commands and
+expects a free argument that may resemble a sub-command name, where you want the
+argument treated as free rather than reported as an unknown command.
+
+#+begin_src lisp
+(clingon:make-command
+ :name "top-level"
+ :hints nil ;; <- disable command suggestions for this command
+ :sub-commands (list ...))
+#+end_src
+
+When suggestions apply, =clingon= signals a =CLINGON:UNKNOWN-COMMAND=
+condition. The default handler in =CLINGON:RUN= prints the hint shown above and
+exits with status code =64= (=EX_USAGE=). The condition carries the unknown name
+(=CLINGON:UNKNOWN-COMMAND-NAME=), the list of suggestions
+(=CLINGON:UNKNOWN-COMMAND-SUGGESTIONS=) and the command at which it was seen
+(=CLINGON:UNKNOWN-COMMAND-COMMAND=), so you may handle it yourself instead. A
+=TREAT-AS-ARGUMENT= restart is also established, which falls back to treating
+the unknown name as a free argument and resumes parsing -- the same restart that
+is available for unknown options.
+
 * Handling SIGINT (CTRL-C) signals
 
 =clingon= by default will provide a handler for =SIGINT= signals,
@@ -1980,4 +2039,3 @@ This project is Open Source and licensed under the [[http://opensource.org/licen
 * Authors
 
 - Marin Atanasov Nikolov <dnaeon@gmail.com>
-
