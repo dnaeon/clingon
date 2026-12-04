@@ -888,10 +888,13 @@ sub-commands and the unknown first argument is a close match to one of them (its
 name or an alias). When there is no close match, the argument is treated as a
 free argument, exactly as before.
 
-You can disable suggestions for a given command by passing =:hints nil= to
-=CLINGON:MAKE-COMMAND=. This is useful when a command both has sub-commands and
-expects a free argument that may resemble a sub-command name, where you want the
-argument treated as free rather than reported as an unknown command.
+Suggestions are automatically suppressed for a command that declares a named
+positional argument (see =CLINGON:MAKE-ARGUMENT=): such a command has opted into
+consuming its first token as data, so the token is bound to the positional
+rather than reported as an unknown command.
+
+You can also disable suggestions explicitly for a given command by passing
+=:hints nil= to =CLINGON:MAKE-COMMAND=.
 
 #+begin_src lisp
 (clingon:make-command

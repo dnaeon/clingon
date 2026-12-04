@@ -1032,13 +1032,16 @@ _~~A() {
          ;; When hints are enabled and the command has sub-commands, an
          ;; unknown first free argument that is close to a known
          ;; sub-command name/alias is reported as an unrecognized command
-         ;; with suggestions. When nothing is close, the token falls
-         ;; through to the free-argument behavior below, preserving
-         ;; programs that accept free arguments at this level. The
-         ;; `treat-as-argument' restart also falls back to that behavior.
+         ;; with suggestions. Suggestions are suppressed when the command
+         ;; declares a named positional argument that is still unset, since
+         ;; the token is bound to that positional instead. When nothing is
+         ;; close, the token falls through to the free-argument behavior
+         ;; below. The `treat-as-argument' restart also falls back to it.
          ((and empty-arguments-p
                (command-sub-commands command)
-               (command-hints command))
+               (command-hints command)
+               (not (find-if-not #'argument-is-set-p
+                                 (command-named-arguments command))))
           (let ((suggestions (command-suggestions command arg)))
             (if suggestions
                 (handle-unknown-command-with-restarts command arg suggestions)

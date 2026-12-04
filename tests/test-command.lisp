@@ -363,6 +363,33 @@
         (ok (equal '("cpy") (clingon:command-arguments cmd))
             "token is a plain free argument"))))
 
+  (testing "a declared named positional suppresses suggestions"
+    ;; A command that both has sub-commands and declares an unset named
+    ;; positional has opted into consuming the first token as data, so a
+    ;; near-miss is bound to the positional instead of being reported as an
+    ;; unknown command (matching how cobra resolves this shape).
+    (let* ((status (clingon:make-command :name "status"
+                                         :description "status command"
+                                         :handler (lambda (c) (declare (ignore c)))))
+           (top-level (clingon:make-command
+                       :name "top-level"
+                       :description "top-level command"
+                       :arguments (list (clingon:make-argument
+                                         :name "file"
+                                         :description "a file"
+                                         :key :file))
+                       :sub-commands (list status)
+                       :handler (lambda (c) (declare (ignore c))))))
+      (ok (not (signals (clingon:parse-command-line top-level (list "statuz"))
+                        'clingon:unknown-command))
+          "near-miss does not signal when a named positional is declared")
+      (let ((cmd (clingon:parse-command-line top-level (list "statuz"))))
+        (ok (string= "statuz" (clingon:getopt cmd :file))
+            "near-miss is bound to the named positional"))
+      (ok (string= "status"
+                   (clingon:command-name (clingon:parse-command-line top-level (list "status"))))
+          "an exact sub-command name still dispatches")))
+
   (testing "exact name and alias still dispatch"
     (let* ((copy (clingon:make-command :name "copy"
                                        :aliases '("cp")
