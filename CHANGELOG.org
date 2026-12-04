@@ -1,3 +1,29 @@
+* 2026-12-04
+
+Version =0.8.0= has been tagged.
+
+New features:
+
+- Added the =:list/enum= option kind. Like =:enum=, it maps each command-line
+  occurrence through an =:items= table, and like =:list= it collects the mapped
+  values into a list in command-line order. See [[https://github.com/dnaeon/clingon/commit/f5897c3][f5897c3]].
+- Added =git=-style suggestions for mistyped sub-commands. When an unknown first
+  argument is a close match to a known sub-command name or alias, =clingon=
+  reports it as an unrecognized command and lists the most similar command(s).
+  Enabled by default; disable per command by passing =:hints nil= to
+  =CLINGON:MAKE-COMMAND=. See [[https://github.com/dnaeon/clingon/commit/ad9d335][ad9d335]].
+- New =CLINGON:UNKNOWN-COMMAND= condition (with =UNKNOWN-COMMAND-NAME=,
+  =UNKNOWN-COMMAND-SUGGESTIONS= and =UNKNOWN-COMMAND-COMMAND= readers) signalled
+  for an unrecognized sub-command. A =TREAT-AS-ARGUMENT= restart falls back to
+  treating the token as a free argument, mirroring the restart offered for
+  unknown options. See [[https://github.com/dnaeon/clingon/commit/78dda74][78dda74]].
+- New =CLINGON:LEVENSHTEIN-DISTANCE= utility, a weighted Levenshtein distance
+  with =git='s command-suggestion weights (insertion 1, deletion 3,
+  substitution 2) as defaults.
+- New =CLINGON:LEVENSHTEIN-DISTANCE= utility, a weighted Levenshtein distance
+  with =git='s command-suggestion weights (insertion 1, deletion 3,
+  substitution 2) as defaults.
+
 * 2026-04-29
 
 Version =0.7.0= has been tagged.
