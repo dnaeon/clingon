@@ -256,6 +256,167 @@
       (ok (equal '("e" "f" "g") (mapcar #'clingon:command-name (clingon:command-sub-commands d)))
           "sub-commands of d are not mutated"))))
 
+(deftest command-suggestions
+  (testing "signals unknown-command with a near-match suggestion"
+    (let* ((copy (clingon:make-command :name "copy"
+                                       :aliases '("cp")
+                                       :description "copy command"))
+           (greet (clingon:make-command :name "greet"
+                                        :description "greet command"))
+           (top-level (clingon:make-command :name "top-level"
+                                            :description "top-level command"
+                                            :sub-commands (list copy greet))))
+      (ok (signals (clingon:parse-command-line top-level (list "cpy"))
+                   'clingon:unknown-command)
+          "signals on a near-match unknown command")
+      (handler-case (clingon:parse-command-line top-level (list "cpy"))
+        (clingon:unknown-command (c)
+          (ok (string= "cpy" (clingon:unknown-command-name c))
+              "condition carries the unknown token")
+          (ok (member "copy" (clingon:unknown-command-suggestions c) :test #'string=)
+              "suggestions include the near-match command name")))))
+
+  (testing "aliases are eligible suggestions"
+    (let* ((copy (clingon:make-command :name "copy"
+                                       :aliases '("cp")
+                                       :description "copy command"))
+           (top-level (clingon:make-command :name "top-level"
+                                            :description "top-level command"
+                                            :sub-commands (list copy))))
+      ;; "xp" is within distance 1 of the alias "cp" but distance 3 from "copy"
+      (handler-case (clingon:parse-command-line top-level (list "xp"))
+        (clingon:unknown-command (c)
+          (ok (member "cp" (clingon:unknown-command-suggestions c) :test #'string=)
+              "an alias surfaces as a suggestion")))))
+
+  (testing "all candidates tied at the minimum distance are returned"
+    (let* ((c1 (clingon:make-command :name "fooa" :description "x"))
+           (c2 (clingon:make-command :name "foob" :description "x"))
+           (c3 (clingon:make-command :name "xfoo" :description "x"))
+           (c4 (clingon:make-command :name "barbar" :description "x"))
+           (top-level (clingon:make-command :name "top-level"
+                                            :description "top-level command"
+                                            :sub-commands (list c1 c2 c3 c4))))
+      ;; token "foo": fooa/foob/xfoo are each one insertion away (distance 1),
+      ;; barbar is far. All three minimum-distance candidates are returned,
+      ;; ordered alphabetically.
+      (handler-case (clingon:parse-command-line top-level (list "foo"))
+        (clingon:unknown-command (c)
+          (ok (equal '("fooa" "foob" "xfoo")
+                     (clingon:unknown-command-suggestions c))
+              "all minimum-distance candidates returned, alphabetical")))))
+
+  (testing "a clear closer match wins over a looser one"
+    ;; Only the closest tier is returned; a looser candidate is dropped even
+    ;; when it is within the overall floor.
+    (let* ((copy (clingon:make-command :name "copy"
+                                       :aliases '("cp")
+                                       :description "copy command"))
+           (greet (clingon:make-command :name "greet"
+                                        :aliases '("hey")
+                                        :description "greet command"))
+           (top-level (clingon:make-command :name "top-level"
+                                            :description "top-level command"
+                                            :sub-commands (list copy greet))))
+      ;; "cpy": copy=1 (one insertion) is the sole minimum; cp=3 and hey=4
+      ;; are looser, so only copy is suggested.
+      (handler-case (clingon:parse-command-line top-level (list "cpy"))
+        (clingon:unknown-command (c)
+          (ok (equal '("copy") (clingon:unknown-command-suggestions c))
+              "only the closest candidate (copy) survives")))))
+
+  (testing "no close match preserves free-argument behavior"
+    ;; When nothing is close, an unknown first token falls through to the
+    ;; existing free-argument behavior rather than signalling -- preserving
+    ;; programs that accept free arguments at a command with sub-commands.
+    (let* ((copy (clingon:make-command :name "copy" :description "copy command"))
+           (top-level (clingon:make-command :name "top-level"
+                                            :description "top-level command"
+                                            :sub-commands (list copy))))
+      (ok (not (signals (clingon:parse-command-line top-level (list "zzzzzzz"))
+                        'clingon:unknown-command))
+          "does not signal when nothing is close")
+      (let ((cmd (clingon:parse-command-line top-level (list "zzzzzzz"))))
+        (ok (equal '("zzzzzzz") (clingon:command-arguments cmd))
+            "unknown far token lands in command-arguments"))))
+
+  (testing "hints disabled preserves free-argument behavior"
+    (let* ((copy (clingon:make-command :name "copy" :description "copy command"))
+           (top-level (clingon:make-command :name "top-level"
+                                            :description "top-level command"
+                                            :hints nil
+                                            :sub-commands (list copy))))
+      (ok (not (signals (clingon:parse-command-line top-level (list "cpy"))
+                        'clingon:unknown-command))
+          "does not signal when hints are disabled")
+      (let ((cmd (clingon:parse-command-line top-level (list "cpy"))))
+        (ok (equal '("cpy") (clingon:command-arguments cmd))
+            "near token lands in command-arguments when hints disabled"))))
+
+  (testing "command without sub-commands never signals"
+    (let ((top-level (clingon:make-command :name "top-level"
+                                           :description "top-level command")))
+      (ok (not (signals (clingon:parse-command-line top-level (list "cpy"))
+                        'clingon:unknown-command))
+          "no sub-commands means no suggestions")
+      (let ((cmd (clingon:parse-command-line top-level (list "cpy"))))
+        (ok (equal '("cpy") (clingon:command-arguments cmd))
+            "token is a plain free argument"))))
+
+  (testing "exact name and alias still dispatch"
+    (let* ((copy (clingon:make-command :name "copy"
+                                       :aliases '("cp")
+                                       :description "copy command"
+                                       :handler (lambda (c) (declare (ignore c)))))
+           (top-level (clingon:make-command :name "top-level"
+                                            :description "top-level command"
+                                            :sub-commands (list copy))))
+      (ok (string= "copy"
+                   (clingon:command-name (clingon:parse-command-line top-level (list "copy"))))
+          "exact name dispatches")
+      (ok (string= "copy"
+                   (clingon:command-name (clingon:parse-command-line top-level (list "cp"))))
+          "alias dispatches")))
+
+  (testing "base-string token (as produced from argv) still matches"
+    ;; Command-line arguments arrive as base-strings; the distance helper
+    ;; must handle them the same as character strings.
+    (let* ((copy (clingon:make-command :name "copy" :description "copy command"))
+           (top-level (clingon:make-command :name "top-level"
+                                            :description "top-level command"
+                                            :sub-commands (list copy))))
+      (ok (signals (clingon:parse-command-line top-level
+                                               (list (coerce "cpy" 'base-string)))
+                   'clingon:unknown-command)
+          "signals for a base-string near-match token")))
+
+  (testing "treat-as-argument restart falls back to free-argument"
+    (let* ((copy (clingon:make-command :name "copy" :description "copy command"))
+           (top-level (clingon:make-command :name "top-level"
+                                            :description "top-level command"
+                                            :sub-commands (list copy))))
+      (let ((cmd (handler-bind ((clingon:unknown-command #'clingon:treat-as-argument))
+                   (clingon:parse-command-line top-level (list "cpy")))))
+        (ok (equal '("cpy") (clingon:command-arguments cmd))
+            "restart resumes free-argument handling and parsing continues"))))
+
+  (testing "nested dispatcher honors its own hints setting"
+    (let* ((enable (clingon:make-command :name "enable" :description "enable"))
+           ;; Inner dispatcher with hints disabled
+           (logging (clingon:make-command :name "logging"
+                                          :description "logging"
+                                          :hints nil
+                                          :handler (lambda (c) (declare (ignore c)))
+                                          :sub-commands (list enable)))
+           (top-level (clingon:make-command :name "top-level"
+                                            :description "top-level command"
+                                            :sub-commands (list logging))))
+      ;; "enabel" is a near miss of the inner sub-command "enable", but the
+      ;; inner "logging" command has hints disabled, so no condition fires.
+      (ok (not (signals (clingon:parse-command-line top-level (list "logging" "enabel"))
+                        'clingon:unknown-command))
+          "inner command with :hints nil does not signal"))))
+
 (deftest hidden-options
   (testing "test for hidden options"
     (let* ((c (foo/command))

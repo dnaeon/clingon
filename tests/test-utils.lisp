@@ -80,6 +80,32 @@
     (ok (string= "a,NIL,b" (clingon:join-list '("a" nil "b") ","))
         "nil elements do not terminate iteration")))
 
+(deftest levenshtein-distance
+  (testing "identical and empty strings"
+    (ok (= 0 (clingon:levenshtein-distance "foo" "foo"))
+        "identical strings have distance 0")
+    (ok (= 0 (clingon:levenshtein-distance "" ""))
+        "two empty strings have distance 0")
+    (ok (= 3 (clingon:levenshtein-distance "" "abc"))
+        "empty to 3 chars is 3 insertions (cost 1 each)")
+    (ok (= 9 (clingon:levenshtein-distance "abc" ""))
+        "3 chars to empty is 3 deletions (cost 3 each)"))
+  (testing "default git weights (insertion 1, deletion 3, substitution 2)"
+    (ok (= 1 (clingon:levenshtein-distance "cpy" "copy"))
+        "single insertion costs 1")
+    (ok (= 3 (clingon:levenshtein-distance "cpy" "cp"))
+        "single deletion costs 3")
+    (ok (= 2 (clingon:levenshtein-distance "cat" "cut"))
+        "single substitution costs 2")
+    (ok (< (clingon:levenshtein-distance "ma" "math")
+           (clingon:levenshtein-distance "ma" "cp"))
+        "a prefix extension ranks closer than an unrelated short name"))
+  (testing "custom weights"
+    (ok (= 3 (clingon:levenshtein-distance "ab" "abc" :insertion 3))
+        "insertion weight is honored")
+    (ok (= 2 (clingon:levenshtein-distance "abc" "ab" :deletion 2))
+        "deletion weight is honored")))
+
 (deftest hashtable-keys
   (testing "populated table"
     (let ((table (make-hash-table :test #'equal)))
